@@ -95,6 +95,50 @@ class Visualizador:
         nombre = f"confusion_{dataset}_{embedding}_{modelo}_d{d}.png"
         return self._guardar(fig, nombre)
 
+    def confusion_ensamble(
+        self,
+        matriz: np.ndarray,
+        dataset: str,
+        embedding: str,
+        ensamble: str,
+        busqueda: str,
+    ) -> Path:
+        """Confusión en TEST del mejor pipeline de una búsqueda (LAB03)."""
+        fig, ax = plt.subplots(figsize=(7.2, 6.2))
+        imagen = ax.imshow(matriz, cmap="Blues")
+        ax.set_xlabel("Identidad predicha")
+        ax.set_ylabel("Identidad real")
+        ax.set_title(f"Confusión · {dataset} · {embedding} · {ensamble} · {busqueda}")
+        fig.colorbar(imagen, ax=ax, fraction=0.046)
+        fig.tight_layout()
+        nombre = f"confusion_busqueda_{dataset}_{embedding}_{ensamble}_{busqueda.lower()}.png"
+        return self._guardar(fig, nombre)
+
+    def comparacion_busquedas(self, comparacion, dataset: str) -> Path | None:
+        """Grid frente a Random: macro-F1 de CV (izquierda) y tiempo (derecha)."""
+        datos = comparacion[comparacion["dataset"] == dataset]
+        if datos.empty:
+            return None
+        etiquetas = [f"{e}\n{a}" for e, a in zip(datos["embedding"], datos["algoritmo"])]
+        x = np.arange(len(datos))
+        ancho = 0.38
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.4))
+        ax1.bar(x - ancho / 2, datos["f1_cv_grid"], ancho, label="Grid", color="#0076BA")
+        ax1.bar(x + ancho / 2, datos["f1_cv_random"], ancho, label="Random", color="#E8710A")
+        ax1.set_ylabel("macro-F1 (CV, media de 3 folds)")
+        ax1.set_title(f"Calidad · {dataset}")
+        ax2.bar(x - ancho / 2, datos["tiempo_grid_s"], ancho, label="Grid", color="#0076BA")
+        ax2.bar(x + ancho / 2, datos["tiempo_random_s"], ancho, label="Random", color="#E8710A")
+        ax2.set_ylabel("Tiempo de búsqueda (s)")
+        ax2.set_title(f"Costo · {dataset}")
+        for ax in (ax1, ax2):
+            ax.set_xticks(x)
+            ax.set_xticklabels(etiquetas, fontsize=7)
+            ax.grid(True, axis="y", alpha=0.3)
+            ax.legend()
+        fig.tight_layout()
+        return self._guardar(fig, f"comparacion_busquedas_{dataset}.png")
+
     def mapa(
         self,
         Z: np.ndarray,

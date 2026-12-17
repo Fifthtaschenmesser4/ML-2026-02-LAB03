@@ -1,8 +1,4 @@
-"""Orquestación OOP del laboratorio.
-
-Etapas implementadas: Olivetti con PCA y LDA, tres clasificadores y figuras.
-Etapas pendientes del alumno: Fisherfaces y el experimento LFW.
-"""
+"""Orquestación OOP del laboratorio."""
 
 from __future__ import annotations
 
@@ -11,6 +7,7 @@ from pathlib import Path
 import joblib
 import pandas as pd
 
+from src.busqueda.experimento import RUTA_RESUMEN, ExperimentoBusqueda, FiltroBusqueda
 from src.clasificadores.fabrica import FabricaClasificadores
 from src.config import (
     DIMENSION_MAPAS,
@@ -27,6 +24,7 @@ from src.datos.olivetti import CargadorOlivetti
 from src.embeddings.base import ExtractorEmbedding
 from src.embeddings.fabrica import FabricaExtractores
 from src.embeddings.pca import ExtractorPCA
+from src.evaluacion.comparacion import Comparador
 from src.evaluacion.metricas import Evaluador
 from src.evaluacion.visualizacion import Visualizador
 from src.excepciones import EtapaPendienteAlumno
@@ -43,12 +41,19 @@ class PipelineExperimentos:
         fabrica_clasificadores: FabricaClasificadores | None = None,
         evaluador: Evaluador | None = None,
         visualizador: Visualizador | None = None,
+        experimento_busqueda: ExperimentoBusqueda | None = None,
+        comparador: Comparador | None = None,
     ) -> None:
         self.divisor = divisor or DivisorEstratificado()
         self.fabrica_extractores = fabrica_extractores or FabricaExtractores()
         self.fabrica_clasificadores = fabrica_clasificadores or FabricaClasificadores()
         self.evaluador = evaluador or Evaluador()
         self.visualizador = visualizador or Visualizador()
+        self.experimento_busqueda = experimento_busqueda or ExperimentoBusqueda(
+            fabrica_extractores=self.fabrica_extractores,
+            visualizador=self.visualizador,
+        )
+        self.comparador = comparador or Comparador()
 
     def ejecutar_olivetti(self) -> list[ResultadoExperimento]:
         print("== Experimento: Olivetti ==")
@@ -66,6 +71,71 @@ class PipelineExperimentos:
     def ejecutar_experimentos(self) -> None:
         self.ejecutar_olivetti()
         self.ejecutar_lfw()
+
+    # ------------------------------------------------------------- LAB03
+    def ejecutar_busquedas_olivetti(self, filtro: FiltroBusqueda | None = None) -> pd.DataFrame:
+        print("== Búsquedas de hiperparámetros (ensambles): Olivetti ==")
+        return self._busquedas(CargadorOlivetti().cargar(), filtro)
+
+    def ejecutar_busquedas_lfw(self, filtro: FiltroBusqueda | None = None) -> pd.DataFrame:
+        print("== Búsquedas de hiperparámetros (ensambles): LFW ==")
+        try:
+            conjunto = CargadorLFW().cargar()
+        except EtapaPendienteAlumno as exc:
+            print(exc)
+            return pd.DataFrame()
+        return self._busquedas(conjunto, filtro)
+
+    def ejecutar_busquedas(self, filtro: FiltroBusqueda | None = None) -> None:
+        """Las 18 búsquedas de Olivetti y las 18 de LFW (36 en total)."""
+        self.ejecutar_busquedas_olivetti(filtro)
+        self.ejecutar_busquedas_lfw(filtro)
+        self.comparar()
+
+    def comparar(self) -> pd.DataFrame:
+        """Regenera las tablas y figuras de comparación desde el resumen guardado."""
+        if not RUTA_RESUMEN.exists():
+            print(f"No existe {RUTA_RESUMEN}. Ejecute primero las búsquedas.")
+            return pd.DataFrame()
+        asegurar_directorios()
+        resumen = pd.read_csv(RUTA_RESUMEN)
+        comparacion = self.comparador.grid_vs_random(resumen)
+        mejores = self.comparador.mejor_ensamble(resumen)
+        por_dataset = self.comparador.resumen_por_dataset(comparacion)
+        for nombre, tabla in (
+            ("comparacion_grid_vs_random.csv", comparacion),
+            ("mejor_ensamble.csv", mejores),
+            ("resumen_por_dataset.csv", por_dataset),
+        ):
+            if not tabla.empty:
+                tabla.round(6).to_csv(DIR_RESULTADOS / nombre, index=False)
+        for dataset in resumen["dataset"].unique():
+            if not comparacion.empty:
+                self.visualizador.comparacion_busquedas(comparacion, dataset)
+        with pd.option_context("display.width", 160, "display.max_columns", 20):
+            if not mejores.empty:
+                print("\nMejor ensamble por macro-F1 de CV:")
+                print(mejores.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
+            if not por_dataset.empty:
+                print("\nGrid frente a Random (promedios por base):")
+                print(por_dataset.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
+        return comparacion
+
+    def _busquedas(
+        self, conjunto: ConjuntoRostros, filtro: FiltroBusqueda | None
+    ) -> pd.DataFrame:
+        particion = self.divisor.dividir(conjunto)
+        print(
+            f"X {tuple(conjunto.X.shape)}  "
+            f"train {tuple(particion.X_train.shape)}  "
+            f"test {tuple(particion.X_test.shape)}  "
+            f"identidades {conjunto.n_clases}"
+        )
+        resumen = self.experimento_busqueda.ejecutar(conjunto, particion, filtro)
+        with pd.option_context("display.max_colwidth", 60, "display.width", 200):
+            vista = resumen.drop(columns=["mejores_parametros"], errors="ignore")
+            print(vista.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
+        return resumen
 
     def _ejecutar(self, conjunto: ConjuntoRostros) -> list[ResultadoExperimento]:
         asegurar_directorios()

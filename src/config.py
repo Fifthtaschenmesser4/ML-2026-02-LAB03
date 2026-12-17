@@ -19,6 +19,7 @@ DATA_DIR = RAIZ / "data"
 DIR_RESULTADOS = DATA_DIR / "resultados"
 DIR_MODELOS = DATA_DIR / "modelos"
 DIR_FIGURAS = RAIZ / "figuras"
+DIR_BUSQUEDAS = DATA_DIR/"busqueda"
 
 _cache = os.getenv("SKLEARN_DATA_HOME", "data/cache").strip() or "data/cache"
 DIR_CACHE = Path(_cache) if Path(_cache).is_absolute() else RAIZ / _cache
@@ -47,3 +48,16 @@ def asegurar_directorios() -> None:
     """Crea caché, modelos, resultados y figuras si todavía no existen."""
     for ruta in (DIR_CACHE, DIR_MODELOS, DIR_RESULTADOS, DIR_FIGURAS):
         ruta.mkdir(parents=True, exist_ok=True)
+
+D_BUSQUEDA = 20
+D_PCA_FISHER_BUSQUEDA = 100
+CV_FOLDS = 3
+N_ITER_RANDOM = 6
+
+ENSAMBLES = ("rf", "ada", "gb")
+BUSQUEDAS = ("Grid", "Random")
+
+
+def ruta_modelo_busqueda(dataset: str, embedding: str, ensamble: str, busqueda: str) -> Path:
+    """Mejor pipeline (embedding + ensamble) de una búsqueda, reajustado con TRAIN."""
+    return DIR_MODELOS / f"busqueda_{dataset}_{embedding}_{ensamble}_{busqueda.lower()}.joblib"
