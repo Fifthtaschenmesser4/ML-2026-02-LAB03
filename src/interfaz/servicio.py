@@ -8,17 +8,21 @@ import numpy as np
 from src.clasificadores.fabrica import FabricaClasificadores
 from src.config import DIMENSIONES, RANDOM_STATE, TEST_SIZE, asegurar_directorios, ruta_modelo
 from src.datos.division import DivisorEstratificado
+from src.datos.lfw import CargadorLFW
 from src.datos.olivetti import CargadorOlivetti
 from src.embeddings.fabrica import FabricaExtractores
 from src.modelos import ConjuntoRostros, Particion, Prediccion
 
+CARGADORES = {"olivetti": CargadorOlivetti, "lfw": CargadorLFW}
 
 class ServicioReconocimiento:
     """Usa el mismo split y los mismos artefactos que ``main.py``."""
 
-    def __init__(self) -> None:
+    def __init__(self, dataset: str = "olivetti") -> None:
         asegurar_directorios()
-        self.conjunto: ConjuntoRostros = CargadorOlivetti().cargar()
+        if dataset not in CARGADORES:
+            raise ValueError(f"Base desconocida: {dataset}")
+        self.conjunto: ConjuntoRostros = CARGADORES[dataset]().cargar()
         self.particion: Particion = DivisorEstratificado().dividir(self.conjunto)
         self.fabrica_extractores = FabricaExtractores()
         self.fabrica_clasificadores = FabricaClasificadores()

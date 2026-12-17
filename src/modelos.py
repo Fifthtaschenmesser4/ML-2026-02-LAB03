@@ -76,3 +76,4 @@ class Prediccion:
     acierto: bool
     top: list[tuple[str, float]] = field(default_factory=list)
     nota_probabilidad: str = ""
+    probabilidades: list[tuple[str, float]] = field(default_factory=list)
