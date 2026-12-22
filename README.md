@@ -1,6 +1,6 @@
 # Laboratorio: embeddings faciales lineales
 
-Pipeline académico para comparar **PCA** y **LDA** en el reconocimiento de rostros, y dejar listo el lugar donde el alumno completa **Fisherfaces** y el experimento con **LFW**.
+Proyecto de python de clasificación supervisada para reconocer identidades en **Olivetti** y **LFW**. Compara tres embeddings lineales (**PCA**, **LDA** y **Fisherfaces**) con tres ensambles (**Random Forest**, **AdaBoost** y **Gradient Boosting**) cuyos hiperparámetros se eligen con **GridSearchCV** y **RandomizedSearchCV**.
 
 La pregunta de trabajo es si una fotografía nueva corresponde a una identidad ya conocida. El píxel no se compara directo: primero se obtiene un embedding lineal y después un clasificador elige la identidad.
 
@@ -15,7 +15,7 @@ No use `pip install` ni `requirements.txt`. El entorno oficial es `environment.y
 
 ```bash
 conda env create -f environment.yml
-conda activate lab-embeddings-faciales
+conda activate lab03-ml-2026-2
 ```
 
 Para recrearlo:
@@ -35,92 +35,68 @@ cp .env.example .env
 Desde la raíz del repositorio, con el entorno activado:
 
 ```bash
-python main.py olivetti       # PCA y LDA; guarda tabla, figuras y modelos
-python main.py lfw            # TODO(alumno): mismo protocolo cuando complete el cargador
-python main.py experimentos   # Olivetti e intento de LFW
-streamlit run app.py          # rostros de prueba con PCA o LDA
+python main.py busqueda-olivetti   # 18 búsquedas en Olivetti + evaluación en TEST
+python main.py busqueda-lfw        # 18 búsquedas en LFW + evaluación en TEST
+python main.py busquedas           # las 36 búsquedas y la comparación
+python main.py comparar            # rehace tablas y figuras desde el CSV de resumen
+
+streamlit run app.py               # rostros de prueba con cualquiera de los modelos
 ```
 
-La primera ejecución descarga Olivetti en `data/cache/`. TRAIN aprende la media, las direcciones y el clasificador. TEST solo pasa por `transform` y `predict`.
+Las búsquedas son lentas: en nuestro equipo tómo cerca de 16 minutos en Olivetti y 94 minutos en LFW.
+
+```bash
+python main.py busqueda-olivetti --embedding pca --ensamble rf --busqueda Random
+```
+
+Opciones: `--embedding {pca,lda,fisherfaces}`, `--ensamble {rf,ada,gb}` y `--busqueda {Grid,Random}` (admiten varios valores). La tabla de resultados se actualiza fila a fila sin borrar lo ya calculado.
+
+La primera ejecución descarga Olivetti y LFW en `data/cache/`. TRAIN aprende la media, las direcciones y el clasificador. TEST solo pasa por `transform` y `predict`.
 
 Salida esperada al cargar Olivetti: `X (400, 4096)`, train `(300, 4096)`, test `(100, 4096)`.
 
-## Qué está implementado y qué debe completar
+## Qué está implementado
 
-| Módulo | Estado | Qué hace |
-| --- | --- | --- |
-| `src/datos/olivetti.py` | Listo | 400 fotos, 40 identidades, 64×64 |
-| `src/datos/division.py` | Listo | Split estratificado, índices disjuntos |
-| `src/embeddings/pca.py` | Listo | PCA ajustado solo con TRAIN; eigenfaces y varianza |
-| `src/embeddings/lda.py` | Listo | LDA con `solver="svd"`; `d ≤ C−1` |
-| `src/clasificadores/` | Listo | SVM lineal, k-NN (k=3) y árbol (`max_depth=8`) |
-| `src/evaluacion/` | Listo | Accuracy, macro-F1, confusión, curva PCA, t-SNE y UMAP |
-| `src/interfaz/` y `app.py` | Listo | Foto de prueba, acierto y probabilidad |
-| `src/embeddings/fisherfaces.py` | `TODO(alumno)` | PCA y después LDA, ambos ajustados en TRAIN |
-| `src/datos/lfw.py` | `TODO(alumno)` | Hasta 50 identidades con al menos 20 fotos |
+| Módulo | Qué hace |
+| --- | --- |
+| `src/datos/olivetti.py` | 400 fotos, 40 identidades, 64×64 |
+| `src/datos/lfw.py` | Hasta 50 identidades con al menos 20 fotos (`resize=0.5`) |
+| `src/datos/division.py` | Split estratificado, índices disjuntos |
+| `src/embeddings/pca.py` | PCA ajustado solo con TRAIN; eigenfaces y varianza |
+| `src/embeddings/lda.py` | LDA con `solver="svd"`; `d ≤ C−1` |
+| `src/embeddings/fisherfaces.py` | PCA y después LDA, ambos ajustados en TRAIN |
+| `src/embeddings/adaptador.py` | Envuelve los embeddings como pasos de un `Pipeline` de scikit-learn |
+| `src/clasificadores/` | SVM lineal, k-NN (k=3) y árbol (`max_depth=8`) |
+| `src/busqueda/` | Random Forest, AdaBoost, Gradient Boosting, sus espacios y las 18 búsquedas por base |
+| `src/evaluacion/` | Accuracy, macro-F1, confusión, curva PCA, t-SNE, UMAP y comparación Grid/Random |
+| `src/interfaz/` y `app.py` | Foto de prueba, acierto y probabilidades  |
 
-Si ejecuta una etapa pendiente, el programa imprime una pista y **no falla en silencio**. Cuando Fisherfaces deje de lanzar `EtapaPendienteAlumno`, el mismo bucle lo evalúa con SVM, k-NN y árbol. Cuando `CargadorLFW.cargar` devuelva un `ConjuntoRostros`, `python main.py lfw` reutiliza ese protocolo.
 
-## Protocolo
-
-- Semilla `42` y `test_size=0.25`, con `stratify=y`.
-- Dimensiones informadas: `d = 10, 20, 30`. LDA queda acotada a `C − 1`.
-- Clasificadores fijos, todos con `predict_proba`:
-  - SVM: `kernel=linear`, `C=1.0`, `probability=True`. La clase predicha sale del margen; la probabilidad de la interfaz es el escalado de Platt. scikit-learn 1.9 depreca ese argumento, y la fábrica silencia solo ese aviso: el reemplazo `CalibratedClassifierCV` cambia la identidad elegida.
-  - k-NN: 3 vecinos; la probabilidad es la fracción de votos
-  - Árbol: profundidad máxima 8; la probabilidad es la proporción de la hoja
-- La tabla no elige un ganador con el conjunto de prueba. Muestra las combinaciones para compararlas.
-- t-SNE (`perplexity=30`) y UMAP (`n_neighbors=15`, `min_dist=0.1`, `random_state=42`) se calculan sobre `Z_train` con `d=20`. Un mapa 2D no reemplaza la accuracy.
-
-`data/resultados/resultados_modelos.csv` guarda dataset, embedding, `d`, modelo, parámetros, accuracy, macro-F1 y el tiempo de ajuste más predicción del clasificador. Las figuras quedan en `figuras/`. Los modelos, en `data/modelos/`. Esas salidas se regeneran y no se suben a Git.
 
 ## Interfaz
 
-`streamlit run app.py` muestra una fotografía del conjunto de prueba de Olivetti. En la barra se elige PCA o LDA, el clasificador y `d`. La pantalla indica si la identidad predicha coincide con la real y con qué probabilidad.
+`streamlit run app.py` muestra una fotografía del conjunto de prueba. En la barra se elige:
 
-No cargue fotografías personales. Los rostros son datos biométricos.
+1. La base: Olivetti o LFW.
+2. El experimento: ensambles con búsqueda o clasificadores simples.
+3. La representación (PCA, LDA o Fisherfaces) y el modelo: ensamble y estrategia de búsqueda, o clasificador y `d`.
+4. La fotografía de prueba.
 
-## Presentación
-
-La presentación de la sesión está en `docs/lab-embeddings-faciales.tex`, con el tema Auriga. Esa carpeta es material docente local: está en `.gitignore` y no se publica en GitHub.
-
-```bash
-cd docs
-pdflatex lab-embeddings-faciales.tex
-pdflatex lab-embeddings-faciales.tex
-```
-
-## Diseño en breve
-
-`PipelineExperimentos` coordina:
-
-1. `CargadorOlivetti` (o `CargadorLFW`, cuando el alumno lo complete).
-2. `DivisorEstratificado`, que deja cada identidad de test también en train.
-3. `FabricaExtractores`: PCA, LDA y el gancho de Fisherfaces.
-4. `FabricaClasificadores` y `Evaluador` sobre el embedding, nunca sobre los píxeles de test para ajustar.
-5. `Visualizador` para la curva de varianza, las eigenfaces, las confusiones y los mapas.
-6. `ServicioReconocimiento`, que lee el mismo artefacto que guardó el orquestador.
-
-## Ética
-
-- El análisis es académico y no justifica vigilancia ni un rendimiento en poblaciones nuevas.
-- Use Olivetti y LFW respetando sus condiciones y cite las fuentes.
-- No incorpore fotografías personales sin autorización ni infiera atributos sensibles.
-- Un acierto en este conjunto de prueba no demuestra que el sistema reconozca a otras personas.
+La pantalla indica si la identidad predicha coincide con la real, con qué probabilidad, las identidades más probables y los hiperparámetros ganadores y las métricas de esa búsqueda. La interfaz solo **carga** el pipeline ya entrenado: antes hay que ejecutar las búsquedas. Si falta un modelo, muestra el comando que lo genera.
 
 ## Estructura del repositorio
 
 ```
-main.py                 Experimentos, tabla y figuras
+main.py                 Experimentos, tablas y figuras
 app.py                  Interfaz Streamlit
 environment.yml         Entorno conda
 src/pipeline.py         PipelineExperimentos
-src/datos/              Olivetti listo; LFW pendiente
-src/embeddings/         PCA y LDA listos; Fisherfaces pendiente
-src/clasificadores/     SVM, k-NN y árbol
-src/evaluacion/         Métricas y figuras
-src/interfaz/           Predicción sobre el conjunto de prueba
+src/datos/              Olivetti y LFW
+src/embeddings/         PCA, LDA, Fisherfaces y adaptador sklearn
+src/clasificadores/     SVM, k-NN y árbol (LAB02)
+src/busqueda/           Ensambles, espacios y búsquedas Grid/Random (LAB03)
+src/evaluacion/         Métricas, comparación y figuras
+src/interfaz/           Predicción sobre el conjunto de prueba (LAB02 y LAB03)
 data/                   Caché, modelos y CSV (generados)
-figuras/                Curva, eigenfaces, mapas y confusiones
-docs/                   Presentación Beamer (solo copia local)
+figuras/                Curva, eigenfaces, mapas, confusiones y comparación
 ```
